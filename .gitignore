@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+*.suo
+TestResults/
+# Never commit project drawings or Revit models
+*.rvt
+*.rfa
+*.rte
+samples/

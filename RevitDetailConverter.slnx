@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DetailConverter.Cli/DetailConverter.Cli.csproj" />
+    <Project Path="src/DetailConverter.Core/DetailConverter.Core.csproj" />
+    <Project Path="src/DetailConverter.Revit/DetailConverter.Revit.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DetailConverter.Core.Tests/DetailConverter.Core.Tests.csproj" />
+  </Folder>
+</Solution>

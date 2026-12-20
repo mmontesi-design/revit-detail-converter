@@ -1,0 +1,45 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test core library
+        run: dotnet test tests/DetailConverter.Core.Tests -c Release
+
+      - name: Build add-in (Revit 2026 + 2027)
+        run: dotnet build src/DetailConverter.Revit -c Release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "artifacts/package"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($pair in @(@("2026","net8.0-windows"), @("2027","net10.0-windows"))) {
+            $rv = $pair[0]; $tfm = $pair[1]
+            $dest = "$out/$rv/DetailConverter"
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            Copy-Item "src/DetailConverter.Revit/bin/Release/$tfm/*.dll" $dest
+            Remove-Item "$dest/RevitAPI.dll","$dest/RevitAPIUI.dll" -ErrorAction SilentlyContinue
+            Copy-Item deploy/DetailConverter.addin "$out/$rv/"
+          }
+          Copy-Item deploy/install.ps1, deploy/README-install.txt $out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DetailConverter
+          path: artifacts/package

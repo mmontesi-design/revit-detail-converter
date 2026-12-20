@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Detail Converter</Name>
+    <Assembly>DetailConverter\DetailConverter.Revit.dll</Assembly>
+    <AddInId>b1725cd7-b37b-462c-b85e-841dd6724e47</AddInId>
+    <FullClassName>DetailConverter.Revit.App</FullClassName>
+    <VendorId>HONGARCH</VendorId>
+    <VendorDescription>Hong Architekten - internal tools</VendorDescription>
+  </AddIn>
+</RevitAddIns>
