@@ -102,7 +102,16 @@ public sealed class DetailWriter
                 continue;
             }
 
-            var graphicsStyle = GetLineStyle(style);
+            GraphicsStyle graphicsStyle;
+            try
+            {
+                graphicsStyle = GetLineStyle(style);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
+            {
+                _report.Messages.Add($"Line style for {style.Key} could not be created ({ex.Message}); using <Thin Lines>.");
+                graphicsStyle = FindLineStyle("<Thin Lines>") ?? FindLineStyle("Thin Lines")!;
+            }
             var batch = new CurveArray();
             foreach (var s in group)
             {
@@ -193,19 +202,52 @@ public sealed class DetailWriter
         var existing = LinePatternElement.GetLinePatternElementByName(_doc, name);
         if (existing != null) return existing.Id;
 
-        var pattern = new LinePattern(name);
+        // Revit rejects patterns with very short dashes or spaces. Try the measured pattern with a
+        // minimum length first, then a coarser version, and fall back to a solid line.
+        foreach (var minMm in new[] { 0.8, 1.6 })
+        {
+            try
+            {
+                var pattern = new LinePattern(name);
+                pattern.SetSegments(BuildSegments(dash, minMm));
+                var element = LinePatternElement.Create(_doc, pattern);
+                _report.CreatedStyles.Add($"Line pattern: {name}");
+                return element.Id;
+            }
+            catch (Autodesk.Revit.Exceptions.ArgumentException)
+            {
+                // Try the next, coarser variant.
+            }
+        }
+
+        _report.Messages.Add($"Dash pattern {dash.Key} mm could not be created in Revit; those lines use a solid pattern.");
+        return LinePatternElement.GetSolidPatternId();
+    }
+
+    private static List<LinePatternSegment> BuildSegments(DashPattern dash, double minMm)
+    {
         var segments = new List<LinePatternSegment>();
         for (var i = 0; i < dash.Lengths.Count; i++)
         {
-            // Line patterns are defined in paper (printed) lengths.
-            var len = Math.Max(dash.Lengths[i], 0.1) * MmToFeet;
-            segments.Add(new LinePatternSegment(i % 2 == 0 ? LinePatternSegmentType.Dash : LinePatternSegmentType.Space, len));
+            var mm = dash.Lengths[i];
+            if (i % 2 == 0)
+            {
+                // Very short dashes are drawn as dots (length 0), like in dash-dot patterns.
+                segments.Add(mm < 0.5
+                    ? new LinePatternSegment(LinePatternSegmentType.Dot, 0)
+                    : new LinePatternSegment(LinePatternSegmentType.Dash, Math.Max(mm, minMm) * MmToFeet));
+            }
+            else
+            {
+                segments.Add(new LinePatternSegment(LinePatternSegmentType.Space, Math.Max(mm, minMm) * MmToFeet));
+            }
         }
-        if (segments.Count % 2 == 1) segments.Add(new LinePatternSegment(LinePatternSegmentType.Space, segments[^1].Length));
-        pattern.SetSegments(segments);
-        var element = LinePatternElement.Create(_doc, pattern);
-        _report.CreatedStyles.Add("Line pattern: " + name);
-        return element.Id;
+        // A pattern must start with a dash and end with a space.
+        if (segments.Count % 2 == 1)
+            segments.Add(new LinePatternSegment(LinePatternSegmentType.Space, Math.Max(dash.Lengths[^1], minMm) * MmToFeet));
+        if (segments[0].Type == LinePatternSegmentType.Dot)
+            segments[0] = new LinePatternSegment(LinePatternSegmentType.Dash, minMm * MmToFeet);
+        return segments;
     }
 
     // ---------------------------------------------------------------- fills
