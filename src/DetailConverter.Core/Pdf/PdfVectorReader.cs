@@ -317,6 +317,7 @@ public sealed class PdfVectorReader
                     {
                         ClipId = innermost,
                         CurveId = curveId,
+                        PathId = _report.StrokeOperations,
                     });
                 }
             }

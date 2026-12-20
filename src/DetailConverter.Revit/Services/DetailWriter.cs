@@ -11,6 +11,7 @@ public sealed class WriteOptions
     public bool Lines { get; set; } = true;
     public bool Fills { get; set; } = true;
     public bool Texts { get; set; } = true;
+    public bool Hatches { get; set; } = true;
 }
 
 public sealed class WriteReport
@@ -23,6 +24,9 @@ public sealed class WriteReport
     public int FillsFailed { get; set; }
     public int Texts { get; set; }
     public int TextsFailed { get; set; }
+    public int Hatches { get; set; }
+    public int HatchesFailed { get; set; }
+    public int Insulations { get; set; }
     public List<string> CreatedStyles { get; } = new();
     public List<string> Messages { get; } = new();
 }
@@ -75,6 +79,22 @@ public sealed class DetailWriter
     {
         _extent = drawing.Extent;
         if (_options.Fills) WriteFills(drawing);
+
+        var extraLines = new List<DetailConverter.Core.Model.Segment>();
+        if (_options.Hatches && drawing.Hatches.Count > 0)
+        {
+            var tolerance = _doc.Application.ShortCurveTolerance;
+            var hatchWriter = new HatchWriter(_doc, _view, _profile, _report, ToModel, _options.Scale);
+            var keep = hatchWriter.Write(drawing.Hatches, loop => BuildLoop(loop, tolerance), GetInvisibleLineStyleId());
+            hatchWriter.Finish();
+            extraLines.AddRange(keep.SelectMany(h => h.SourceLines));
+        }
+        else
+        {
+            extraLines.AddRange(drawing.Hatches.SelectMany(h => h.SourceLines));
+        }
+        drawing.Segments.AddRange(extraLines);
+
         if (_options.Lines) WriteLines(drawing);
         if (_options.Texts) WriteTexts(drawing);
         return _report;

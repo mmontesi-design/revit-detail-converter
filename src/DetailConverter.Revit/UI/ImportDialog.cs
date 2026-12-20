@@ -22,6 +22,8 @@ public sealed class ImportDialog : Form
     private readonly CheckBox _fills = new() { Text = "Solid fills (filled regions)", AutoSize = true };
     private readonly CheckBox _texts = new() { Text = "Texts (text notes)", AutoSize = true };
     private readonly CheckBox _dashes = new() { Text = "Rebuild dashed lines split into pieces", AutoSize = true };
+    private readonly CheckBox _hatches = new() { Text = "Recognise hatches (filled regions with pattern)", AutoSize = true };
+    private readonly CheckBox _insulation = new() { Text = "Cross-hatched bands as insulation", AutoSize = true };
     private readonly RadioButton _newView = new() { Text = "New drafting view", AutoSize = true };
     private readonly RadioButton _activeView = new() { Text = "Active view", AutoSize = true };
 
@@ -57,7 +59,7 @@ public sealed class ImportDialog : Form
 
         var what = new GroupBox { Text = "Import", AutoSize = true, Padding = new Padding(8) };
         var whatFlow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill };
-        whatFlow.Controls.AddRange(new Control[] { _lines, _fills, _texts, _dashes });
+        whatFlow.Controls.AddRange(new Control[] { _lines, _fills, _texts, _dashes, _hatches, _insulation });
         what.Controls.Add(whatFlow);
         layout.Controls.Add(what);
 
@@ -88,6 +90,10 @@ public sealed class ImportDialog : Form
         _fills.Checked = settings.ImportFills;
         _texts.Checked = settings.ImportTexts;
         _dashes.Checked = settings.RebuildDashes;
+        _hatches.Checked = settings.RecognizeHatches;
+        _insulation.Checked = settings.InsulationFromBands;
+        _hatches.CheckedChanged += (_, _) => _insulation.Enabled = _hatches.Checked;
+        _insulation.Enabled = _hatches.Checked;
         _activeView.Enabled = activeViewAllowed;
         _newView.Checked = settings.NewDraftingView || !activeViewAllowed;
         _activeView.Checked = !_newView.Checked;
@@ -165,6 +171,8 @@ public sealed class ImportDialog : Form
         Settings.ImportFills = _fills.Checked;
         Settings.ImportTexts = _texts.Checked;
         Settings.RebuildDashes = _dashes.Checked;
+        Settings.RecognizeHatches = _hatches.Checked;
+        Settings.InsulationFromBands = _insulation.Checked;
         Settings.NewDraftingView = _newView.Checked;
     }
 }

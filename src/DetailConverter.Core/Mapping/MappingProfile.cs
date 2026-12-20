@@ -21,6 +21,12 @@ public sealed class MappingProfile
     public List<FillRule> FillRules { get; set; } = new();
     public List<TextRule> TextRules { get; set; } = new();
 
+    /// <summary>Recognised hatch signatures (e.g. "45/3.00+135/3.00") mapped to filled region types.</summary>
+    public List<HatchRule> HatchRules { get; set; } = new();
+
+    /// <summary>Long bands with a cross hatch become Revit insulation (batting lines).</summary>
+    public bool InsulationFromCrossHatchBands { get; set; } = true;
+
     /// <summary>Pen numbers used for auto-created line styles, by maximum line width.</summary>
     public List<PenRule> DefaultPens { get; set; } = new()
     {
@@ -46,6 +52,9 @@ public sealed class MappingProfile
     public FillRule? FindFill(Rgb color) =>
         FillRules.FirstOrDefault(r => string.Equals(r.Color, color.Hex, StringComparison.OrdinalIgnoreCase));
 
+    public HatchRule? FindHatch(string signature) =>
+        HatchRules.FirstOrDefault(r => string.Equals(r.Signature, signature, StringComparison.OrdinalIgnoreCase));
+
     public TextRule? FindText(double heightMm) =>
         TextRules.FirstOrDefault(r => Math.Abs(r.HeightMm - Math.Round(heightMm, 1)) < 0.051);
 
@@ -67,6 +76,9 @@ public sealed class MappingProfile
     public string AutoFillTypeName(Rgb c) => $"{AutoCreatePrefix}Solid_{c.Hex.TrimStart('#')}";
 
     public string AutoLinePatternName(DashPattern d) => $"{AutoCreatePrefix}Dash_{d.Key}";
+
+    public string AutoHatchName(string signature) =>
+        $"{AutoCreatePrefix}Hatch_{signature.Replace("/", "-").Replace("+", "_")}";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -113,6 +125,20 @@ public sealed class FillRule
 {
     public string Color { get; set; } = "#000000";
     public string FilledRegionType { get; set; } = "";
+}
+
+public sealed class HatchRule
+{
+    public string Signature { get; set; } = "";
+
+    /// <summary>Filled region type to use, or empty to keep the automatic one.</summary>
+    public string FilledRegionType { get; set; } = "";
+
+    /// <summary>Force (true) or forbid (false) conversion to insulation for bands with this hatch.</summary>
+    public bool? Insulation { get; set; }
+
+    /// <summary>Set false to keep this hatch as individual lines.</summary>
+    public bool Convert { get; set; } = true;
 }
 
 public sealed class TextRule

@@ -4,8 +4,8 @@ Revit add-in (Revit 2026 and 2027) that converts construction details from **vec
 Revit 2D elements: detail lines with line styles, filled regions and text notes. It targets detail views
 at 1:20, 1:10 and 1:5.
 
-> Status: **v0.1 technical spike**. Vector PDF only. Hatch recognition, insulation, dimensions and
-> raster images (scans) are planned; see [docs/architecture.md](docs/architecture.md).
+> Status: **v0.2**. Vector PDF only. Hatches become filled regions, cross-hatched bands become
+> insulation. Dimensions and raster images (scans) are planned; see [docs/architecture.md](docs/architecture.md).
 
 ## What it does today
 
@@ -13,7 +13,7 @@ Ribbon tab **Detail Converter**:
 
 | Button | What it does |
 |---|---|
-| **Import PDF Detail** | Reads one PDF page (or an area of it) and draws it in a new drafting view or the active view: detail lines per line width/colour/dash, solid fills as filled regions with invisible boundaries, and texts as text notes with the closest text type. |
+| **Import PDF Detail** | Reads one PDF page (or an area of it) and draws it in a new drafting view or the active view: detail lines per line width/colour/dash, hatches as filled regions with a matching drafting pattern, cross-hatched bands as insulation, solid fills as filled regions with invisible boundaries, and texts as text notes with the closest text type. |
 | **Export Standards** | Writes the line styles, line patterns, fill patterns, filled region types, text types, dimension types and detail items of the open model to `Documents\DetailConverter\standards-<model>.json`. |
 | **Mapping Folder** | Opens `%APPDATA%\DetailConverter`, which holds `mapping.json`. |
 
@@ -34,6 +34,22 @@ Replace the Revit names in the rules with your office styles and import again:
 ```
 
 `Color` and `Dash` can be left out (`null`) to match any colour or dash.
+
+Hatches are identified by a signature made of their line families, `angle/spacing` in paper mm, for
+example `45/3.00+135/3.00` (cross hatch) or `135/2.50x2(0.50)` (paired lines). The add-in first looks
+for a filled region type of the model whose drafting pattern has the same families, otherwise it
+creates `HA_Hatch_…`. Rules let you choose the type, force or forbid insulation, or keep the lines:
+
+```json
+"HatchRules": [
+  { "Signature": "45/3.00+135/3.00", "FilledRegionType": "Dämmung 2", "Insulation": true },
+  { "Signature": "0/0.24", "Convert": false }
+],
+"InsulationFromCrossHatchBands": true
+```
+
+Insulation needs one existing insulation element in the model (the API cannot create one from
+scratch); it is copied and given the band's axis and width.
 
 ## Install
 

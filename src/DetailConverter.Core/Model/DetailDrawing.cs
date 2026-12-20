@@ -16,6 +16,9 @@ public sealed class DetailDrawing
     public List<FillArea> Fills { get; } = new();
     public List<TextItem> Texts { get; } = new();
 
+    /// <summary>Hatched areas recognised from clipped line patterns (filled by <c>HatchDetector</c>).</summary>
+    public List<HatchArea> Hatches { get; } = new();
+
     /// <summary>Clip regions found in the source. Hatch lines usually reference one of them.</summary>
     public List<ClipRegion> Clips { get; } = new();
 }
@@ -51,6 +54,10 @@ public sealed class Segment
 
     /// <summary>Index into <see cref="DetailDrawing.Clips"/> of the innermost active clip, or -1.</summary>
     public int ClipId { get; set; } = -1;
+
+    /// <summary>Index of the PDF stroke operation that drew the segment. CAD programs usually draw one
+    /// hatch (all its lines) with a single stroke operation.</summary>
+    public int PathId { get; set; }
 
     /// <summary>Non-zero when the segment comes from a flattened Bézier curve.</summary>
     public int CurveId { get; set; }
@@ -98,4 +105,42 @@ public sealed class TextItem
 
     public string FontName { get; set; } = "";
     public Rgb Color { get; set; }
+}
+
+/// <summary>One family of parallel hatch lines.</summary>
+/// <param name="AngleDeg">Direction of the lines, 0 to 180 degrees counter-clockwise from the X axis.</param>
+/// <param name="PeriodMm">Perpendicular distance after which the family repeats (paper mm).</param>
+/// <param name="LinesPerPeriod">1 for simple hatches, 2 for paired lines (e.g. reinforced concrete).</param>
+/// <param name="InnerGapMm">For paired lines, the distance between the two lines of a pair.</param>
+/// <param name="OffsetMm">Perpendicular position of one line of the family, to align the Revit pattern.</param>
+public sealed record HatchFamily(double AngleDeg, double PeriodMm, int LinesPerPeriod, double InnerGapMm, double OffsetMm)
+{
+    public string Key => LinesPerPeriod == 1
+        ? FormattableString.Invariant($"{AngleDeg:0}/{PeriodMm:0.00}")
+        : FormattableString.Invariant($"{AngleDeg:0}/{PeriodMm:0.00}x{LinesPerPeriod}({InnerGapMm:0.00})");
+}
+
+/// <summary>A hatched area: boundary loops plus the line families that fill it.</summary>
+public sealed class HatchArea
+{
+    public List<List<Pt>> Loops { get; } = new();
+    public List<HatchFamily> Families { get; } = new();
+    public Rgb Color { get; set; }
+    public double LineWidthMm { get; set; }
+    public int ClipId { get; set; }
+    public int SourceSegments { get; set; }
+
+    /// <summary>The original hatch lines, kept so they can still be drawn as lines if the user prefers.</summary>
+    public List<Segment> SourceLines { get; } = new();
+
+    /// <summary>Signature such as "45/3.00+135/3.00", used to map to a Revit filled region type.</summary>
+    public string Signature => string.Join("+", Families.OrderBy(f => f.AngleDeg).Select(f => f.Key));
+
+    /// <summary>True when the area is a long straight band with a cross hatch, i.e. soft insulation.</summary>
+    public bool IsInsulationBand { get; set; }
+    public Pt BandStart { get; set; }
+    public Pt BandEnd { get; set; }
+    public double BandWidthMm { get; set; }
+
+    public RectMm Bounds => RectMm.FromPoints(Loops.SelectMany(l => l));
 }

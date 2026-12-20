@@ -35,6 +35,20 @@ previewed (SVG) on any machine.
 - rebuilds dashed lines that were exported as separate dashes (regular dash/gap rhythm, also
   dash-dot) into one segment with a `DashPattern`.
 
+## 3b. Hatch recognition (`Core/Processing/HatchDetector.cs`, `HatchBoundary.cs`)
+
+ArchiCAD (and most CAD exporters) draw a hatch as one stroke operation containing many short lines
+already trimmed to the area, without a clip path. Detection works per stroke operation:
+
+1. cluster the lines by angle; for each cluster check that the perpendicular offsets are regular,
+   either one spacing (gaps are multiples of it) or paired lines (alternating short/long gaps);
+2. accept the group when ≥85 % of its lines belong to 1–3 regular families;
+3. rebuild the area: quadrilaterals between consecutive lines (line ends lie on the boundary), union
+   with Clipper2; then **snap** to the surrounding contour lines by splitting the neighbourhood into
+   faces with those lines (dashed cut lines bridged) and keeping the faces mostly covered;
+4. a long rectangle (aspect ≥ 2.5) with a cross hatch at ±45° to its axis is marked as an insulation
+   band with axis and width.
+
 ## 4. Revit writer (`Revit/Services/DetailWriter.cs`)
 
 - one `TransactionGroup`, so a whole import is a single *Undo*;
@@ -57,10 +71,8 @@ previewed (SVG) on any machine.
 
 1. **Area picker**: page preview in the dialog, drag a rectangle around the detail; read the scale
    from the detail title ("… 1:5").
-2. **Hatch recognition**: group segments by clip region, detect families of parallel equidistant
-   lines (angle, spacing, cross-hatch) and replace them with one filled region of the matching office
-   type (`Beton - Stahlbeton`, `Holz`, `Rigid Insulation`, ArchiCAD `SCHATT*`/`DAEMM*` patterns).
-3. **Insulation**: detect zig-zag/loop bands and create Revit insulation (needs an existing instance
-   to copy; the API has no direct constructor).
+2. ~~Hatch recognition~~ (v0.2). Next: irregular patterns (concrete gravel, wood grain) and dashed
+   grids, pattern alignment with the PDF.
+3. ~~Insulation from cross-hatched bands~~ (v0.2). Next: zig-zag batting drawn as polylines, curved bands.
 4. **Dimensions**: rebuild linear dimensions from extension lines, ticks and texts.
 5. **Raster input**: scans and images via vectorisation and OCR.

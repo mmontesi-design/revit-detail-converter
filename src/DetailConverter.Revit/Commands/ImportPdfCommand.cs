@@ -41,6 +41,7 @@ public sealed class ImportPdfCommand : IExternalCommand
         DetailDrawing drawing;
         PdfReadReport readReport;
         CleanupReport cleanupReport;
+        HatchReport? hatchReport = null;
         try
         {
             var readOptions = new PdfReadOptions
@@ -53,6 +54,8 @@ public sealed class ImportPdfCommand : IExternalCommand
                     : null,
             };
             (drawing, readReport) = PdfVectorReader.Read(settings.PdfPath, readOptions);
+            if (settings.RecognizeHatches)
+                hatchReport = HatchDetector.Run(drawing, new HatchOptions { DetectInsulation = settings.InsulationFromBands });
             cleanupReport = SegmentCleanup.Run(drawing, new CleanupOptions { DetectExplodedDashes = settings.RebuildDashes });
         }
         catch (Exception ex)
@@ -62,14 +65,14 @@ public sealed class ImportPdfCommand : IExternalCommand
         }
         var readMs = sw.ElapsedMilliseconds;
 
-        if (drawing.Segments.Count == 0 && drawing.Fills.Count == 0 && drawing.Texts.Count == 0)
+        if (drawing.Segments.Count == 0 && drawing.Fills.Count == 0 && drawing.Texts.Count == 0 && drawing.Hatches.Count == 0)
         {
             TaskDialog.Show("Import PDF Detail",
                 "No vector content found in this page or area.\n\nIf the PDF is a scan or an image, it is not supported yet.");
             return Result.Cancelled;
         }
 
-        var total = drawing.Segments.Count + drawing.Fills.Count + drawing.Texts.Count;
+        var total = drawing.Segments.Count + drawing.Fills.Count + drawing.Texts.Count + drawing.Hatches.Count;
         if (total > LargeImportThreshold)
         {
             var td = new TaskDialog("Import PDF Detail")
@@ -84,6 +87,7 @@ public sealed class ImportPdfCommand : IExternalCommand
 
         // 2. Write to Revit.
         var profile = MappingProfile.Load(AppPaths.MappingFile);
+        if (!settings.InsulationFromBands) profile.InsulationFromCrossHatchBands = false;
         WriteReport writeReport;
         View target;
         sw.Restart();
@@ -107,6 +111,7 @@ public sealed class ImportPdfCommand : IExternalCommand
                     Lines = settings.ImportLines,
                     Fills = settings.ImportFills,
                     Texts = settings.ImportTexts,
+                    Hatches = settings.RecognizeHatches,
                 });
                 writeReport = writer.Write(drawing);
 
@@ -126,12 +131,12 @@ public sealed class ImportPdfCommand : IExternalCommand
 
         if (target.Id != activeView.Id) uiDoc.ActiveView = target;
 
-        var summary = BuildSummary(drawing, readReport, cleanupReport, writeReport, readMs, writeMs);
+        var summary = BuildSummary(drawing, readReport, cleanupReport, hatchReport, writeReport, readMs, writeMs);
         try { File.WriteAllText(AppPaths.LogFile, summary); } catch { /* not fatal */ }
 
         new TaskDialog("Import PDF Detail")
         {
-            MainInstruction = $"Imported {writeReport.Lines:N0} lines, {writeReport.Fills:N0} filled regions, {writeReport.Texts:N0} texts.",
+            MainInstruction = $"Imported {writeReport.Lines:N0} lines, {writeReport.Hatches:N0} hatches, {writeReport.Insulations:N0} insulations, {writeReport.Fills:N0} solid fills, {writeReport.Texts:N0} texts.",
             MainContent = summary,
         }.Show();
         return Result.Succeeded;
@@ -156,12 +161,15 @@ public sealed class ImportPdfCommand : IExternalCommand
         return view;
     }
 
-    private static string BuildSummary(DetailDrawing d, PdfReadReport r, CleanupReport c, WriteReport w, long readMs, long writeMs)
+    private static string BuildSummary(DetailDrawing d, PdfReadReport r, CleanupReport c, HatchReport? h, WriteReport w, long readMs, long writeMs)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Source: {d.SourceName}, page {d.PageNumber} of {r.PageCount} ({r.PageWidthMm:0} × {r.PageHeightMm:0} mm)");
         sb.AppendLine($"Read {readMs} ms, write {writeMs} ms");
         sb.AppendLine($"Cleanup: {c.Input:N0} raw segments → {c.Output:N0} (duplicates −{c.RemovedDuplicates}, tiny −{c.RemovedShort}, joined {c.MergedCollinear}, dashed lines rebuilt {c.DashedLinesRebuilt})");
+        if (h != null)
+            sb.AppendLine($"Hatches: {h.Hatches} recognised ({h.InsulationBands} insulation bands), replacing {h.SegmentsReplaced:N0} lines");
+        if (w.HatchesFailed > 0) sb.AppendLine($"Hatches that Revit refused (kept as lines): {w.HatchesFailed}");
         if (w.LinesSkippedShort > 0) sb.AppendLine($"Lines too short for Revit: {w.LinesSkippedShort}");
         if (w.LinesIgnoredColor > 0) sb.AppendLine($"Lines skipped by colour: {w.LinesIgnoredColor}");
         if (w.FillsSkippedWhite > 0) sb.AppendLine($"White fills skipped: {w.FillsSkippedWhite}");

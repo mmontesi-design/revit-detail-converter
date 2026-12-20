@@ -37,6 +37,15 @@ Console.WriteLine($"Page {drawing.PageNumber}/{report.PageCount}: {report.PageWi
 Console.WriteLine($"  stroke ops {report.StrokeOperations}, fill ops {report.FillOperations}, clip ops {report.ClipOperations}, letters {report.Letters}, ignored XObjects {report.IgnoredXObjects}");
 Console.WriteLine($"  raw: {drawing.Segments.Count} segments, {drawing.Fills.Count} fills, {drawing.Texts.Count} text lines");
 
+var hatches = !args.Contains("--no-hatches");
+if (hatches)
+{
+    sw.Restart();
+    var h = HatchDetector.Run(drawing);
+    Console.WriteLine($"  hatches ({sw.ElapsedMilliseconds} ms): {h.Hatches} areas from {h.Groups} stroke groups, {h.InsulationBands} insulation bands, {h.SegmentsReplaced} segments replaced");
+    foreach (var kv in h.Signatures.OrderByDescending(k => k.Value).Take(15)) Console.WriteLine($"     {kv.Key,-40} x{kv.Value}");
+}
+
 if (cleanup)
 {
     sw.Restart();

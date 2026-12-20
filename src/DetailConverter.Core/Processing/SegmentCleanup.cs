@@ -161,7 +161,7 @@ public static class SegmentCleanup
         foreach (var (min, max, dash) in output)
         {
             var style = dash == null ? first.Style : first.Style with { Dash = dash };
-            yield return new Segment(origin + dir * min, origin + dir * max, style) { ClipId = first.ClipId };
+            yield return new Segment(origin + dir * min, origin + dir * max, style) { ClipId = first.ClipId, PathId = first.PathId };
         }
     }
 

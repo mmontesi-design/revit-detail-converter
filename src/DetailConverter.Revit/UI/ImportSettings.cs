@@ -19,6 +19,8 @@ public sealed class ImportSettings
     public bool ImportFills { get; set; } = true;
     public bool ImportTexts { get; set; } = true;
     public bool RebuildDashes { get; set; } = true;
+    public bool RecognizeHatches { get; set; } = true;
+    public bool InsulationFromBands { get; set; } = true;
     public bool NewDraftingView { get; set; } = true;
 
     public static ImportSettings Load(string path)
