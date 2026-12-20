@@ -10,3 +10,4 @@ TestResults/
 *.rfa
 *.rte
 samples/
+deploy/tessdata/

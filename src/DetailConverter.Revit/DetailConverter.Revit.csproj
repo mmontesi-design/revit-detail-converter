@@ -40,6 +40,11 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
+  <!-- OCR for raster images. Native DLLs land in x64\, language data is added by deploy/get-tessdata. -->
+  <ItemGroup>
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\DetailConverter.Core\DetailConverter.Core.csproj" />
   </ItemGroup>

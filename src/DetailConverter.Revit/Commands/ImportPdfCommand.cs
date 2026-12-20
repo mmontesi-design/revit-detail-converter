@@ -9,6 +9,7 @@ using DetailConverter.Core.Mapping;
 using DetailConverter.Core.Model;
 using DetailConverter.Core.Pdf;
 using DetailConverter.Core.Processing;
+using DetailConverter.Core.Raster;
 using DetailConverter.Revit.Services;
 using DetailConverter.Revit.UI;
 
@@ -36,46 +37,90 @@ public sealed class ImportPdfCommand : IExternalCommand
         }
         settings.Save(AppPaths.LastImportFile);
 
-        // 1. Read and clean the PDF.
+        // 1. Read and clean the PDF or image.
         var sw = Stopwatch.StartNew();
         DetailDrawing drawing;
-        PdfReadReport readReport;
+        string sourceInfo;
         CleanupReport cleanupReport;
         HatchReport? hatchReport = null;
+        var notes = new List<string>();
+        var crop = settings.UseCrop
+            ? new RectMm(settings.CropX, settings.CropY, settings.CropX + settings.CropWidth, settings.CropY + settings.CropHeight)
+            : (RectMm?)null;
+        TesseractRecognizer? ocr = null;
         try
         {
-            var readOptions = new PdfReadOptions
+            var isRaster = settings.IsImage;
+            HatchOptions hatchOptions = new() { DetectInsulation = settings.InsulationFromBands };
+            if (!isRaster)
             {
-                PageNumber = settings.Page,
-                ReadFills = settings.ImportFills,
-                ReadText = settings.ImportTexts,
-                CropMm = settings.UseCrop
-                    ? new RectMm(settings.CropX, settings.CropY, settings.CropX + settings.CropWidth, settings.CropY + settings.CropHeight)
-                    : null,
-            };
-            (drawing, readReport) = PdfVectorReader.Read(settings.PdfPath, readOptions);
+                var readOptions = new PdfReadOptions
+                {
+                    PageNumber = settings.Page,
+                    ReadFills = settings.ImportFills,
+                    ReadText = settings.ImportTexts,
+                    CropMm = crop,
+                };
+                PdfReadReport readReport;
+                (drawing, readReport) = PdfVectorReader.Read(settings.PdfPath, readOptions);
+                sourceInfo = $"Source: {drawing.SourceName}, page {drawing.PageNumber} of {readReport.PageCount} ({readReport.PageWidthMm:0} × {readReport.PageHeightMm:0} mm), vector PDF";
+                if (readReport.IgnoredXObjects > 0) notes.Add($"Embedded objects not read yet: {readReport.IgnoredXObjects}");
+
+                // A scan: no vectors, one big picture.
+                if (drawing.Segments.Count < 20 && drawing.Fills.Count < 5 && PdfRasterFallback.HasLargeImage(settings.PdfPath, settings.Page))
+                {
+                    ocr = CreateOcr(settings, notes);
+                    var scan = PdfRasterFallback.Read(settings.PdfPath, settings.Page, RasterOptions(settings, crop, ocr));
+                    if (scan is { } sc)
+                    {
+                        drawing = sc.Drawing;
+                        sourceInfo = $"Source: {drawing.SourceName}, page {drawing.PageNumber}, scanned PDF ({RasterInfo(sc.Report)})";
+                        notes.AddRange(sc.Report.Warnings.Distinct());
+                        hatchOptions = RasterVectorReader.HatchOptionsForRaster();
+                        hatchOptions.DetectInsulation = settings.InsulationFromBands;
+                        isRaster = true;
+                    }
+                }
+            }
+            else
+            {
+                ocr = CreateOcr(settings, notes);
+                var options = RasterOptions(settings, crop, ocr);
+                options.PaperWidthMm = settings.PaperWidthMm;
+                var (d, rr) = RasterVectorReader.Read(settings.PdfPath, options);
+                drawing = d;
+                sourceInfo = $"Source: {drawing.SourceName}, image ({RasterInfo(rr)})";
+                notes.AddRange(rr.Warnings.Distinct());
+                hatchOptions = RasterVectorReader.HatchOptionsForRaster();
+                hatchOptions.DetectInsulation = settings.InsulationFromBands;
+            }
+
             if (settings.RecognizeHatches)
-                hatchReport = HatchDetector.Run(drawing, new HatchOptions { DetectInsulation = settings.InsulationFromBands });
+                hatchReport = HatchDetector.Run(drawing, hatchOptions);
             cleanupReport = SegmentCleanup.Run(drawing, new CleanupOptions { DetectExplodedDashes = settings.RebuildDashes });
         }
         catch (Exception ex)
         {
-            message = "Could not read the PDF: " + ex.Message;
+            message = "Could not read the file: " + ex.Message;
             return Result.Failed;
+        }
+        finally
+        {
+            ocr?.Dispose();
         }
         var readMs = sw.ElapsedMilliseconds;
 
         if (drawing.Segments.Count == 0 && drawing.Fills.Count == 0 && drawing.Texts.Count == 0 && drawing.Hatches.Count == 0)
         {
-            TaskDialog.Show("Import PDF Detail",
-                "No vector content found in this page or area.\n\nIf the PDF is a scan or an image, it is not supported yet.");
+            TaskDialog.Show("Import Detail",
+                "Nothing to import was found in this page or area.");
             return Result.Cancelled;
         }
 
         var total = drawing.Segments.Count + drawing.Fills.Count + drawing.Texts.Count + drawing.Hatches.Count;
         if (total > LargeImportThreshold)
         {
-            var td = new TaskDialog("Import PDF Detail")
+            var td = new TaskDialog("Import Detail")
             {
                 MainInstruction = $"This will create about {total:N0} elements.",
                 MainContent = "That is a lot for one detail view. Consider limiting the import to the area of a single detail.\n\nContinue anyway?",
@@ -91,10 +136,10 @@ public sealed class ImportPdfCommand : IExternalCommand
         WriteReport writeReport;
         View target;
         sw.Restart();
-        using (var group = new TransactionGroup(doc, "Import PDF Detail"))
+        using (var group = new TransactionGroup(doc, "Import Detail"))
         {
             group.Start();
-            using (var tx = new Transaction(doc, "Import PDF Detail"))
+            using (var tx = new Transaction(doc, "Import Detail"))
             {
                 var failureOptions = tx.GetFailureHandlingOptions();
                 failureOptions.SetFailuresPreprocessor(new WarningSwallower());
@@ -131,10 +176,10 @@ public sealed class ImportPdfCommand : IExternalCommand
 
         if (target.Id != activeView.Id) uiDoc.ActiveView = target;
 
-        var summary = BuildSummary(drawing, readReport, cleanupReport, hatchReport, writeReport, readMs, writeMs);
+        var summary = BuildSummary(sourceInfo, notes, cleanupReport, hatchReport, writeReport, readMs, writeMs);
         try { File.WriteAllText(AppPaths.LogFile, summary); } catch { /* not fatal */ }
 
-        new TaskDialog("Import PDF Detail")
+        new TaskDialog("Import Detail")
         {
             MainInstruction = $"Imported {writeReport.Lines:N0} lines, {writeReport.Hatches:N0} hatches, {writeReport.Insulations:N0} insulations, {writeReport.Fills:N0} solid fills, {writeReport.Texts:N0} texts.",
             MainContent = summary,
@@ -153,7 +198,8 @@ public sealed class ImportPdfCommand : IExternalCommand
         var view = ViewDrafting.Create(doc, type.Id);
         view.Scale = scale;
 
-        var baseName = $"PDF {Path.GetFileNameWithoutExtension(drawing.SourceName)} p{drawing.PageNumber}";
+        var isPdf = Path.GetExtension(drawing.SourceName).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+        var baseName = $"Detail {Path.GetFileNameWithoutExtension(drawing.SourceName)}" + (isPdf ? $" p{drawing.PageNumber}" : "");
         var existing = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().Select(v => v.Name).ToHashSet();
         var name = baseName;
         for (var i = 2; existing.Contains(name); i++) name = $"{baseName} ({i})";
@@ -161,10 +207,30 @@ public sealed class ImportPdfCommand : IExternalCommand
         return view;
     }
 
-    private static string BuildSummary(DetailDrawing d, PdfReadReport r, CleanupReport c, HatchReport? h, WriteReport w, long readMs, long writeMs)
+    private static RasterReadOptions RasterOptions(ImportSettings settings, RectMm? crop, ITextRecognizer? ocr) => new()
+    {
+        CropMm = crop,
+        ReadFills = settings.ImportFills,
+        ReadText = settings.ImportTexts,
+        TextRecognizer = settings.ImportTexts ? ocr : null,
+    };
+
+    private static TesseractRecognizer? CreateOcr(ImportSettings settings, List<string> notes)
+    {
+        if (!settings.ImportTexts || !settings.UseOcr) return null;
+        var engine = TesseractRecognizer.TryCreate(out var problem);
+        if (engine == null) notes.Add("OCR not available, texts are placed as \"?\": " + problem);
+        return engine;
+    }
+
+    private static string RasterInfo(RasterReadReport r) =>
+        $"{r.WidthPx} × {r.HeightPx} px = {r.PaperWidthMm:0} × {r.PaperHeightMm:0} mm, {25.4 / r.MmPerPixel:0} dpi; " +
+        $"texts {r.TextLines + Math.Max(0, r.TextRecognized - r.TextLines)} (read {r.TextRecognized}), solid areas {r.SolidRegions}, grey areas {r.GreyRegions}";
+
+    private static string BuildSummary(string sourceInfo, List<string> notes, CleanupReport c, HatchReport? h, WriteReport w, long readMs, long writeMs)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Source: {d.SourceName}, page {d.PageNumber} of {r.PageCount} ({r.PageWidthMm:0} × {r.PageHeightMm:0} mm)");
+        sb.AppendLine(sourceInfo);
         sb.AppendLine($"Read {readMs} ms, write {writeMs} ms");
         sb.AppendLine($"Cleanup: {c.Input:N0} raw segments → {c.Output:N0} (duplicates −{c.RemovedDuplicates}, tiny −{c.RemovedShort}, joined {c.MergedCollinear}, dashed lines rebuilt {c.DashedLinesRebuilt})");
         if (h != null)
@@ -175,7 +241,7 @@ public sealed class ImportPdfCommand : IExternalCommand
         if (w.FillsSkippedWhite > 0) sb.AppendLine($"White fills skipped: {w.FillsSkippedWhite}");
         if (w.FillsFailed > 0) sb.AppendLine($"Fills that Revit refused (invalid boundary): {w.FillsFailed}");
         if (w.TextsFailed > 0) sb.AppendLine($"Texts that failed: {w.TextsFailed}");
-        if (r.IgnoredXObjects > 0) sb.AppendLine($"Embedded objects not read yet: {r.IgnoredXObjects}");
+        foreach (var n in notes) sb.AppendLine(n);
         if (w.CreatedStyles.Count > 0)
         {
             sb.AppendLine();

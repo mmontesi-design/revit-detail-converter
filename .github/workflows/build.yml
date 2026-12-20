@@ -35,6 +35,11 @@ jobs:
             New-Item -ItemType Directory -Force $dest | Out-Null
             Copy-Item "src/DetailConverter.Revit/bin/Release/$tfm/*.dll" $dest
             Remove-Item "$dest/RevitAPI.dll","$dest/RevitAPIUI.dll" -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force "$dest/x64","$dest/tessdata" | Out-Null
+            Copy-Item "src/DetailConverter.Revit/bin/Release/$tfm/x64/*.dll" "$dest/x64"
+            foreach ($l in @("eng","deu","ita")) {
+              Invoke-WebRequest "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$l.traineddata" -OutFile "$dest/tessdata/$l.traineddata"
+            }
             Copy-Item deploy/DetailConverter.addin "$out/$rv/"
           }
           Copy-Item deploy/install.ps1, deploy/README-install.txt $out

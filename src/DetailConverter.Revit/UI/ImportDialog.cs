@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using DetailConverter.Core.Pdf;
+using DetailConverter.Core.Raster;
 
 namespace DetailConverter.Revit.UI;
 
@@ -13,6 +14,9 @@ public sealed class ImportDialog : Form
     private readonly NumericUpDown _page = new() { Minimum = 1, Maximum = 999, Width = 60 };
     private readonly Label _pageInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
     private readonly ComboBox _scale = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+    private readonly NumericUpDown _paperWidth = new() { Minimum = 10, Maximum = 5000, DecimalPlaces = 0, Width = 70 };
+    private readonly Label _paperInfo = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private readonly CheckBox _ocr = new() { Text = "Read texts with OCR (images and scans)", AutoSize = true };
     private readonly CheckBox _useCrop = new() { Text = "Only this area of the page (mm from the lower-left corner):", AutoSize = true };
     private readonly NumericUpDown _cropX = MmBox();
     private readonly NumericUpDown _cropY = MmBox();
@@ -32,7 +36,7 @@ public sealed class ImportDialog : Form
     public ImportDialog(ImportSettings settings, bool activeViewAllowed)
     {
         Settings = settings;
-        Text = "Import PDF Detail";
+        Text = "Import Detail (PDF or image)";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -48,8 +52,9 @@ public sealed class ImportDialog : Form
 
         var browse = new Button { Text = "Browse…", AutoSize = true };
         browse.Click += (_, _) => Browse();
-        layout.Controls.Add(Row(new Label { Text = "PDF file:", AutoSize = true, Anchor = AnchorStyles.Left }, _path, browse));
+        layout.Controls.Add(Row(new Label { Text = "PDF or image:", AutoSize = true, Anchor = AnchorStyles.Left }, _path, browse));
         layout.Controls.Add(Row(new Label { Text = "Page:", AutoSize = true }, _page, _pageInfo));
+        layout.Controls.Add(Row(new Label { Text = "Image width on paper (mm):", AutoSize = true }, _paperWidth, _paperInfo));
         layout.Controls.Add(Row(new Label { Text = "Detail scale:", AutoSize = true }, _scale,
             new Label { Text = "(scale of the drawing in the PDF; also used for the new view)", AutoSize = true, ForeColor = SystemColors.GrayText }));
 
@@ -59,7 +64,7 @@ public sealed class ImportDialog : Form
 
         var what = new GroupBox { Text = "Import", AutoSize = true, Padding = new Padding(8) };
         var whatFlow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill };
-        whatFlow.Controls.AddRange(new Control[] { _lines, _fills, _texts, _dashes, _hatches, _insulation });
+        whatFlow.Controls.AddRange(new Control[] { _lines, _fills, _texts, _ocr, _dashes, _hatches, _insulation });
         what.Controls.Add(whatFlow);
         layout.Controls.Add(what);
 
@@ -79,6 +84,8 @@ public sealed class ImportDialog : Form
 
         // Load values.
         _path.Text = settings.PdfPath;
+        _paperWidth.Value = (decimal)Math.Clamp(settings.PaperWidthMm, 10, 5000);
+        _ocr.Checked = settings.UseOcr;
         _page.Value = Math.Max(1, settings.Page);
         _scale.SelectedIndex = Math.Max(0, Array.IndexOf(Scales, settings.Scale));
         _useCrop.Checked = settings.UseCrop;
@@ -101,6 +108,7 @@ public sealed class ImportDialog : Form
         _useCrop.CheckedChanged += (_, _) => UpdateCropEnabled();
         _path.TextChanged += (_, _) => UpdatePageInfo();
         _page.ValueChanged += (_, _) => UpdatePageInfo();
+        _paperWidth.ValueChanged += (_, _) => UpdatePageInfo();
         UpdateCropEnabled();
         UpdatePageInfo();
 
@@ -123,7 +131,11 @@ public sealed class ImportDialog : Form
 
     private void Browse()
     {
-        using var dlg = new OpenFileDialog { Filter = "PDF files (*.pdf)|*.pdf", Title = "Choose a vector PDF detail" };
+        using var dlg = new OpenFileDialog
+        {
+            Filter = "Details (*.pdf;*.png;*.jpg;*.jpeg;*.bmp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp|PDF files (*.pdf)|*.pdf|Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
+            Title = "Choose a PDF or an image of a detail",
+        };
         if (File.Exists(_path.Text)) dlg.InitialDirectory = Path.GetDirectoryName(_path.Text);
         if (dlg.ShowDialog(this) == DialogResult.OK) _path.Text = dlg.FileName;
     }
@@ -133,25 +145,39 @@ public sealed class ImportDialog : Form
         foreach (var c in new[] { _cropX, _cropY, _cropW, _cropH }) c.Enabled = _useCrop.Checked;
     }
 
+    private bool PathIsImage => ImportSettings.ImageExtensions.Contains(Path.GetExtension(_path.Text).ToLowerInvariant());
+
     private void UpdatePageInfo()
     {
+        var image = PathIsImage;
+        _page.Enabled = !image;
+        _paperWidth.Enabled = image;
+        _paperInfo.Text = "";
         if (!File.Exists(_path.Text)) { _pageInfo.Text = ""; return; }
         try
         {
-            var (w, h, count) = PdfVectorReader.GetPageInfo(_path.Text, (int)_page.Value);
+            if (image)
+            {
+                var (w, h) = RasterVectorReader.GetSize(_path.Text);
+                var mmpp = (double)_paperWidth.Value / Math.Max(1, w);
+                _pageInfo.Text = $"image {w} × {h} px";
+                _paperInfo.Text = $"→ {w * mmpp:0} × {h * mmpp:0} mm on paper ({25.4 / mmpp:0} dpi). A4 = 210/297, A3 = 297/420.";
+                return;
+            }
+            var (pw, ph, count) = PdfVectorReader.GetPageInfo(_path.Text, (int)_page.Value);
             _page.Maximum = Math.Max(1, count);
-            _pageInfo.Text = $"of {count}  –  page size {w:0} × {h:0} mm";
+            _pageInfo.Text = $"of {count}  –  page size {pw:0} × {ph:0} mm";
         }
         catch (Exception ex)
         {
-            _pageInfo.Text = "Cannot read PDF: " + ex.Message;
+            _pageInfo.Text = "Cannot read file: " + ex.Message;
         }
     }
 
     private bool ValidateInput(out string message)
     {
         message = "";
-        if (!File.Exists(_path.Text)) { message = "Choose an existing PDF file."; return false; }
+        if (!File.Exists(_path.Text)) { message = "Choose an existing PDF or image file."; return false; }
         if (!_lines.Checked && !_fills.Checked && !_texts.Checked) { message = "Choose at least one thing to import."; return false; }
         if (_useCrop.Checked && (_cropW.Value <= 0 || _cropH.Value <= 0)) { message = "The area needs a width and a height."; return false; }
         return true;
@@ -160,6 +186,8 @@ public sealed class ImportDialog : Form
     private void Store()
     {
         Settings.PdfPath = _path.Text;
+        Settings.PaperWidthMm = (double)_paperWidth.Value;
+        Settings.UseOcr = _ocr.Checked;
         Settings.Page = (int)_page.Value;
         Settings.Scale = Scales[Math.Max(0, _scale.SelectedIndex)];
         Settings.UseCrop = _useCrop.Checked;

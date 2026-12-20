@@ -7,6 +7,13 @@ at 1:20, 1:10 and 1:5.
 > Status: **v0.2**. Vector PDF only. Hatches become filled regions, cross-hatched bands become
 > insulation. Dimensions and raster images (scans) are planned; see [docs/architecture.md](docs/architecture.md).
 
+## Images and scans (v0.3)
+
+The same **Import Detail** button accepts JPG/PNG/BMP images and scanned PDFs. The image is vectorised
+(lines with width classes, solid and grey fills, hatches, text via bundled Tesseract OCR deu/eng/ita).
+Give the image width on paper (e.g. 420 mm for A3 landscape) so the scale is right. Results are less
+precise than vector PDFs: review after import.
+
 ## What it does today
 
 Ribbon tab **Detail Converter**:

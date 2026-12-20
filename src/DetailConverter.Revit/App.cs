@@ -19,12 +19,12 @@ public sealed class App : IExternalApplication
             // Tab already exists.
         }
 
-        var panel = application.CreateRibbonPanel(TabName, "PDF to Detail");
+        var panel = application.CreateRibbonPanel(TabName, "Detail Converter");
         var assemblyPath = Assembly.GetExecutingAssembly().Location;
 
-        var import = new PushButtonData("DC_ImportPdf", "Import\nPDF Detail", assemblyPath, typeof(Commands.ImportPdfCommand).FullName)
+        var import = new PushButtonData("DC_ImportPdf", "Import\nDetail", assemblyPath, typeof(Commands.ImportPdfCommand).FullName)
         {
-            ToolTip = "Convert a vector PDF detail into native detail lines, filled regions and text notes.",
+            ToolTip = "Convert a PDF or an image (JPG/PNG, scans) of a detail into native detail lines, insulation, filled regions and text notes.",
         };
         var export = new PushButtonData("DC_ExportStandards", "Export\nStandards", assemblyPath, typeof(Commands.ExportStandardsCommand).FullName)
         {

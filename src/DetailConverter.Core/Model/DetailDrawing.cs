@@ -21,6 +21,22 @@ public sealed class DetailDrawing
 
     /// <summary>Clip regions found in the source. Hatch lines usually reference one of them.</summary>
     public List<ClipRegion> Clips { get; } = new();
+
+    /// <summary>Moves everything by the given offset (paper mm).</summary>
+    public void Translate(Pt d)
+    {
+        Extent = new RectMm(Extent.MinX + d.X, Extent.MinY + d.Y, Extent.MaxX + d.X, Extent.MaxY + d.Y);
+        foreach (var s in Segments) { s.A += d; s.B += d; }
+        foreach (var f in Fills) foreach (var l in f.Loops) for (var i = 0; i < l.Count; i++) l[i] += d;
+        foreach (var t in Texts) t.Origin += d;
+        foreach (var h in Hatches)
+        {
+            foreach (var l in h.Loops) for (var i = 0; i < l.Count; i++) l[i] += d;
+            foreach (var s in h.SourceLines) { s.A += d; s.B += d; }
+            h.BandStart += d;
+            h.BandEnd += d;
+        }
+    }
 }
 
 /// <summary>Graphic attributes of a stroke, used to map to a Revit line style.</summary>
