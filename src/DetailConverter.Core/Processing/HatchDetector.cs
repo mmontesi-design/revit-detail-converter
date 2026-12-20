@@ -269,6 +269,8 @@ public static class HatchDetector
     private static void ClassifyInsulation(HatchArea hatch, HatchOptions options)
     {
         if (hatch.Loops.Count != 1 || hatch.Families.Count is < 1 or > 2) return;
+        // Very fine textures (e.g. inside window profiles) are not insulation symbols.
+        if (hatch.Families.Any(f => f.PeriodMm < 0.5)) return;
         var loop = hatch.Loops[0];
         if (loop.Count < 4) return;
 
@@ -308,8 +310,7 @@ public static class HatchDetector
             var lengths = hatch.SourceLines.Select(l => l.Length).ToList();
             width = Median(lengths);
             center = Median(hatch.SourceLines.Select(l => ((l.A + l.B) * 0.5).Dot(n)).ToList());
-            // Very fine line textures (e.g. inside window profiles) are not insulation symbols.
-            if (hatch.Families[0].PeriodMm > width / 2 || hatch.Families[0].PeriodMm < 0.5) return;
+            if (hatch.Families[0].PeriodMm > width / 2) return;
         }
         if (length / width < options.InsulationMinAspect) return;
 
