@@ -1,0 +1,19 @@
+{
+  "Version": 1,
+  "AutoCreatePrefix": "HA_",
+  "LineRules": [],
+  "FillRules": [
+    { "Color": "#000000", "FilledRegionType": "OSK_Black_solid" },
+    { "Color": "#C0C0C0", "FilledRegionType": "Solid_Grey_192 192 192_T" },
+    { "Color": "#E6E6E6", "FilledRegionType": "Solid_Grey_230 230 230_T" }
+  ],
+  "TextRules": [
+    { "HeightMm": 2.0, "TextNoteType": "2.3 mm Arial Narrow" },
+    { "HeightMm": 2.3, "TextNoteType": "2.3 mm Arial Narrow" },
+    { "HeightMm": 2.5, "TextNoteType": "2.5 mm Arial Narrow" },
+    { "HeightMm": 3.5, "TextNoteType": "3.5mm Arial Narrow  red" },
+    { "HeightMm": 5.0, "TextNoteType": "5mm Arial Narrow_Bold" }
+  ],
+  "IgnoreLineColors": [],
+  "SkipWhiteFills": true
+}
