@@ -270,7 +270,9 @@ public static class HatchDetector
     {
         if (hatch.Loops.Count != 1 || hatch.Families.Count is < 1 or > 2) return;
         // Very fine textures (e.g. inside window profiles) are not insulation symbols.
-        if (hatch.Families.Any(f => f.PeriodMm < 0.5)) return;
+        // Cross hatches finer than 1 mm and line textures finer than 0.5 mm are profile textures.
+        var minPeriod = hatch.Families.Count == 2 ? 1.0 : 0.5;
+        if (hatch.Families.Any(f => f.PeriodMm < minPeriod)) return;
         var loop = hatch.Loops[0];
         if (loop.Count < 4) return;
 
