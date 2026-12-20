@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Authors>Hong Architekten</Authors>
     <Product>Revit Detail Converter</Product>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>

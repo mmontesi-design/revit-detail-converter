@@ -262,37 +262,61 @@ public static class HatchDetector
         return pts;
     }
 
+    /// <summary>
+    /// Marks long rectangular bands as insulation when their hatch is a cross hatch at about 45° to the
+    /// band axis, or a single family of lines across the band (ladder-like insulation symbol).
+    /// </summary>
     private static void ClassifyInsulation(HatchArea hatch, HatchOptions options)
     {
-        if (hatch.Loops.Count != 1 || hatch.Families.Count != 2) return;
-        var a0 = hatch.Families[0].AngleDeg;
-        var a1 = hatch.Families[1].AngleDeg;
-        if (Math.Abs(Math.Abs(a1 - a0) - 90) > 10) return;
-
+        if (hatch.Loops.Count != 1 || hatch.Families.Count is < 1 or > 2) return;
         var loop = hatch.Loops[0];
-        if (loop.Count != 4) return;
+        if (loop.Count < 4) return;
 
-        // Rectangle check and band axis.
-        var e0 = loop[1] - loop[0];
-        var e1 = loop[2] - loop[1];
-        var e2 = loop[3] - loop[2];
-        var e3 = loop[0] - loop[3];
-        if (!Perpendicular(e0, e1) || !Perpendicular(e1, e2) || !Perpendicular(e2, e3)) return;
+        // Band axis from the longest edge; the outline must nearly fill its oriented bounding box
+        // (small notches from neighbouring lines are tolerated).
+        var longest = Enumerable.Range(0, loop.Count)
+            .Select(i => loop[(i + 1) % loop.Count] - loop[i])
+            .OrderByDescending(e => e.Length)
+            .First();
+        var u = longest * (1.0 / longest.Length);
+        var n = new Pt(-u.Y, u.X);
+        double uMin = loop.Min(p => p.Dot(u)), uMax = loop.Max(p => p.Dot(u));
+        double nMin = loop.Min(p => p.Dot(n)), nMax = loop.Max(p => p.Dot(n));
+        var length = uMax - uMin;
+        var boxWidth = nMax - nMin;
+        if (boxWidth < 1e-6) return;
+        var area = Math.Abs(GeometryUtils.SignedArea(loop));
+        if (area < 0.85 * length * boxWidth) return;
 
-        var (longEdge, shortLen, start, end) = e0.Length >= e1.Length
-            ? (e0, e1.Length, Mid(loop[0], loop[3]), Mid(loop[1], loop[2]))
-            : (e1, e0.Length, Mid(loop[0], loop[1]), Mid(loop[3], loop[2]));
-        if (shortLen < 1e-6 || longEdge.Length / shortLen < options.InsulationMinAspect) return;
-
-        // Cross hatch roughly at 45° to the band axis.
-        var axis = Math.Atan2(longEdge.Y, longEdge.X) * 180 / Math.PI;
-        var rel = Mod(a0 - axis, 90);
-        if (Math.Abs(rel - 45) > 12) return;
+        var axis = Math.Atan2(u.Y, u.X) * 180 / Math.PI;
+        double width, center;
+        if (hatch.Families.Count == 2)
+        {
+            var a0 = hatch.Families[0].AngleDeg;
+            var a1 = hatch.Families[1].AngleDeg;
+            if (Math.Abs(Math.Abs(a1 - a0) - 90) > 10) return;
+            var rel = Mod(a0 - axis, 90);
+            if (Math.Abs(rel - 45) > 12) return;
+            width = area / length;
+            center = (nMin + nMax) / 2;
+        }
+        else
+        {
+            // Lines across the band (ladder-like insulation symbol): the lines give the exact width.
+            var rel = Mod(hatch.Families[0].AngleDeg - axis, 180);
+            if (Math.Abs(rel - 90) > 8) return;
+            var lengths = hatch.SourceLines.Select(l => l.Length).ToList();
+            width = Median(lengths);
+            center = Median(hatch.SourceLines.Select(l => ((l.A + l.B) * 0.5).Dot(n)).ToList());
+            // Very fine line textures (e.g. inside window profiles) are not insulation symbols.
+            if (hatch.Families[0].PeriodMm > width / 2 || hatch.Families[0].PeriodMm < 0.5) return;
+        }
+        if (length / width < options.InsulationMinAspect) return;
 
         hatch.IsInsulationBand = true;
-        hatch.BandStart = start;
-        hatch.BandEnd = end;
-        hatch.BandWidthMm = Math.Round(shortLen, 3);
+        hatch.BandStart = u * uMin + n * center;
+        hatch.BandEnd = u * uMax + n * center;
+        hatch.BandWidthMm = Math.Round(width, 3);
     }
 
     private static Pt Mid(Pt a, Pt b) => (a + b) * 0.5;

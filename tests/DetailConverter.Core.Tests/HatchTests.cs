@@ -89,4 +89,30 @@ public class HatchTests
         Assert.Empty(d.Hatches);
         Assert.Equal(3, d.Segments.Count);
     }
+
+    [Fact]
+    public void Band_with_lines_across_it_is_insulation()
+    {
+        var band = new RectMm(10, 10, 15, 80); // 5 mm wide, 70 mm long, horizontal lines every 1 mm
+        var d = new DetailDrawing { Extent = new RectMm(0, 0, 200, 200) };
+        d.Segments.AddRange(Rectangle(band, 1));
+        d.Segments.AddRange(HatchLines(band, 0, 1, 2));
+
+        HatchDetector.Run(d);
+
+        var h = Assert.Single(d.Hatches);
+        Assert.True(h.IsInsulationBand);
+        Assert.Equal(5, h.BandWidthMm, 1);
+    }
+
+    [Fact]
+    public void Square_with_lines_is_not_insulation()
+    {
+        var area = new RectMm(10, 10, 30, 30);
+        var d = new DetailDrawing { Extent = new RectMm(0, 0, 200, 200) };
+        d.Segments.AddRange(Rectangle(area, 1));
+        d.Segments.AddRange(HatchLines(area, 0, 1, 2));
+        HatchDetector.Run(d);
+        Assert.False(Assert.Single(d.Hatches).IsInsulationBand);
+    }
 }
